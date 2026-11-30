@@ -6,14 +6,20 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
-    WORKKIT_ID: com.usaworkkit.validation
+    WORKKIT_ID: com.usaworkkit.beta
+    WORKKIT_GROUP: group.com.usaworkkit.beta
     CODE_SIGN_STYLE: Automatic
-    CURRENT_PROJECT_VERSION: "5"
+    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.9.0"
 targets:
   WorkKitPilot:
     type: application
     platform: iOS
     sources: [Host, Shared]
+    entitlements:
+      path: Host/Beta.entitlements
+      properties:
+        com.apple.security.application-groups: [$(WORKKIT_GROUP)]
     dependencies:
       - target: WorkKitCapture
         embed: true
@@ -22,16 +28,25 @@ targets:
     info:
       path: Host/Info.plist
       properties:
-        CFBundleDisplayName: Work Kit Validação
+        CFBundleDisplayName: USA Work Kit
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        WorkKitSettingsGroup: $(WORKKIT_GROUP)
+        ITSAppUsesNonExemptEncryption: false
         NSSupportsLiveActivities: true
         WorkKitCaptureBundle: $(WORKKIT_ID).capture
         UILaunchScreen: {}
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(WORKKIT_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   WorkKitCapture:
     type: app-extension
     platform: iOS
+    entitlements:
+      path: Capture/Beta.entitlements
+      properties:
+        com.apple.security.application-groups: [$(WORKKIT_GROUP)]
     sources:
       - Capture
       - Shared
@@ -42,7 +57,10 @@ targets:
     info:
       path: Capture/Info.plist
       properties:
-        CFBundleDisplayName: Work Kit Validação Capture
+        CFBundleDisplayName: USA Work Kit Capture
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        WorkKitSettingsGroup: $(WORKKIT_GROUP)
         NSSupportsLiveActivities: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
@@ -59,7 +77,9 @@ targets:
     info:
       path: LiveCard/Info.plist
       properties:
-        CFBundleDisplayName: Work Kit Lab Card
+        CFBundleDisplayName: USA Work Kit Card
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -85,6 +105,8 @@ targets:
       - Tests
       - Capture/CaptureOCR.swift
       - Shared/PresentationProbe.swift
+      - Shared/OfferPreferences.swift
+      - Shared/OfferBadge.swift
       - Shared/LabOffer.swift
       - Shared/PilotSignal.swift
       - Capture/OfferEngine.swift
@@ -102,6 +124,5 @@ schemes:
     build:
       targets:
         WorkKitPilot: all
-        WorkKitFixture: all
     test:
       targets: [WorkKitEngineTests]

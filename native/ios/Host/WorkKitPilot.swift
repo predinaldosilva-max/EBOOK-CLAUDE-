@@ -1,167 +1,243 @@
-import ActivityKit
 import ReplayKit
 import SwiftUI
 import UserNotifications
+import UIKit
 
 @main
 struct WorkKitPilotApp: App {
     var body: some Scene {
-        WindowGroup { PilotView() }
+        WindowGroup { BetaHome() }
     }
 }
 
-private struct PilotView: View {
-    @State private var working = false
-    @State private var status = "Pronto para iniciar. Validação de ofertas."
-    @State private var report = ""
+private struct BetaHome: View {
+    @Environment(\.scenePhase) private var scenePhase
+    private let store = OfferPreferenceStore.shared()
+    @State private var preferences = OfferPreferences()
+    @State private var notificationsReady = false
+    @State private var settingsReady = false
+    @State private var captureConsent = false
+    @State private var error: String?
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("1. Preparar a apresentação") {
-                    Button("Preparar Atividade ao Vivo") {
-                        Task { await prepareActivity() }
-                    }.disabled(working)
-                    Button("Permitir banners de notificação") {
-                        Task { await enableNotifications() }
-                    }.disabled(working)
-                    Button("Controle A • captura desligada") {
-                        Task { await scheduleControlNotification(label: "A · sem captura") }
-                    }.disabled(working)
-                    Button("Controle B • captura ligada") {
-                        Task { await scheduleControlNotification(label: "B · com captura") }
-                    }.disabled(working)
-                    Button("Atualizar cartão de controle no Lab") {
-                        Task { await updateActivityControl() }
-                    }.disabled(working)
-                    Text("Os controles A e B são avisos de 5 segundos. Use as condições indicadas e aguarde no mesmo app Demo. O cartão de controle confirma a atualização pelo Lab.")
-                        .font(.footnote)
+                Section {
+                    Label("Assistente de ofertas", systemImage: "gauge.with.dots.needle.50percent")
+                        .font(.title2.weight(.semibold))
+                    Text("Compare o ganho por hora e por milha enquanto você vê uma oferta.")
+                        .foregroundStyle(.secondary)
                 }
-                Section("2. Autorizar a captura pelo iOS") {
-                    HStack {
-                        Text("Iniciar ou parar transmissão")
-                        Spacer()
-                        BroadcastPicker().frame(width: 44, height: 44)
-                            .accessibilityLabel("Controle de captura do iOS")
-                    }
-                    Text("Ao iniciar, o iOS captura a tela. Use apenas em telas de oferta autorizadas e pare antes de abrir telas privadas. A análise é local, sem guardar imagens nem o texto capturado. O aviso contém apenas os dados da oferta. A sessão dura até 10 minutos.")
-                        .font(.footnote)
-                }
-                Section("Diagnóstico local") {
-                    Button("Ler avisos entregues e estado do cartão") {
-                        Task { await refreshReport() }
-                    }
-                    if !report.isEmpty {
-                        Text(report).font(.caption.monospaced()).textSelection(.enabled)
-                    }
-                }
-                Section("Estado") {
-                    Text(status)
-                    Button("Encerrar Atividade ao Vivo", role: .destructive) {
-                        Task {
-                            await endActivities()
-                            status = "Atividade encerrada. Para parar a captura, use o controle do iOS."
+                Section {
+                    NavigationLink("Critérios gerais") {
+                        OfferCriteriaEditor(title: "Critérios gerais", criteria: preferences.base) { criteria in
+                            guard let criteria else { return false }
+                            var updated = preferences
+                            updated.base = criteria
+                            return save(updated)
                         }
-                    }.disabled(working)
+                    }
+                    NavigationLink("Critérios por aplicativo") {
+                        platformSettings
+                    }
+                } header: {
+                    Text("Seus critérios")
+                } footer: {
+                    Text("O perfil Standard vem pronto para uso. Um aplicativo pode usar critérios próprios ou seguir os gerais. Mudanças valem na próxima transmissão.")
+                }
+                Section {
+                    if !notificationsReady {
+                        Button("Autorizar notificações") {
+                            Task { await enableNotifications() }
+                        }
+                    }
+                    Toggle("Autorizo a análise da tela nesta sessão", isOn: $captureConsent)
+                        .disabled(!settingsReady)
+                    if captureConsent && notificationsReady && settingsReady {
+                        HStack {
+                            Text("Iniciar ou parar análise")
+                            Spacer()
+                            BroadcastPicker().frame(width: 44, height: 44)
+                                .accessibilityLabel("Controle de captura do iOS")
+                        }
+                        Text("Selecione USA Work Kit Capture, inicie a transmissão e abra o aplicativo de trabalho. Para parar, use o indicador do iOS. A sessão dura até 60 minutos.")
+                            .font(.footnote)
+                    }
+                    if let error {
+                        Text(error).foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("Captura")
+                } footer: {
+                    Text("O iOS indica quando a tela está sendo capturada. A análise acontece no aparelho, sem salvar imagens ou texto capturado. Pare antes de abrir telas privadas.")
+                }
+                Section("Como interpretar o aviso") {
+                    ForEach(OfferBadge.allCases) { badge in
+                        LabeledContent {
+                            Text(badge.meaning)
+                        } label: {
+                            Text(badge.rawValue).fontWeight(.semibold)
+                                .foregroundStyle(color(badge))
+                        }
+                    }
+                }
+                Section("Beta") {
+                    NavigationLink("Enviar feedback") { BetaFeedback() }
+                    NavigationLink("Diagnóstico de avisos") { BetaDiagnostics() }
+                    NavigationLink("Privacidade") {
+                        Form {
+                            Text("A transmissão começa com a sua autorização no iOS. O app analisa a tela no aparelho e não salva imagens nem texto reconhecido.")
+                            Text("Os critérios ficam no aparelho. Os avisos exibem os valores calculados e podem permanecer na Central de Notificações até que você os remova.")
+                            Text("Você escolhe se quer enviar feedback e o que deseja compartilhar. Encerre a captura antes de abrir telas privadas.")
+                        }
+                        .navigationTitle("Privacidade")
+                    }
                 }
             }
-            .navigationTitle("Work Kit Validação")
+            .navigationTitle("USA Work Kit")
+            .task { await load() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await refreshAuthorization() } }
+            }
         }
     }
 
-    private func prepareActivity() async {
-        guard !working else { return }
-        working = true
-        defer { working = false }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            status = "Atividades ao Vivo estão desativadas. É possível testar o banner separadamente."
-            return
+    private var platformSettings: some View {
+        Form {
+            ForEach(OfferPlatform.allCases) { platform in
+                Section(platform.rawValue) {
+                    Toggle("Analisar ofertas", isOn: Binding(
+                        get: { !preferences.disabled.contains(platform) },
+                        set: { enabled in
+                            var updated = preferences
+                            if enabled { updated.disabled.remove(platform) }
+                            else { updated.disabled.insert(platform) }
+                            _ = save(updated)
+                        }
+                    ))
+                    NavigationLink(preferences.overrides[platform] == nil ? "Usando critérios gerais" : "Critérios próprios") {
+                        OfferCriteriaEditor(title: platform.rawValue, criteria: preferences.criteria(for: platform),
+                                            base: preferences.base, overridesBase: preferences.overrides[platform] != nil) { criteria in
+                            var updated = preferences
+                            updated.overrides[platform] = criteria
+                            return save(updated)
+                        }
+                    }
+                }
+            }
+            if let error { Text(error).foregroundStyle(.red) }
         }
-        await endActivities()
-        let expires = Date().addingTimeInterval(600)
+        .navigationTitle("Por aplicativo")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func color(_ badge: OfferBadge) -> Color {
+        switch badge {
+        case .take: return .green
+        case .maybe: return .yellow
+        case .skip: return .red
+        }
+    }
+
+    private func load() async {
         do {
-            _ = try Activity.request(
-                attributes: OfferActivity(session: UUID().uuidString, sessionExpires: expires),
-                content: ActivityContent(state: .init(phase: .waiting, expires: expires), staleDate: expires)
-            )
-            status = "Atividade preparada. Inicie a captura e abra as ofertas fictícias."
+            guard let store else {
+                error = "Esta instalação não tem a assinatura necessária para compartilhar critérios com a captura."
+                return
+            }
+            preferences = try store.load()
+            settingsReady = true
         } catch {
-            status = "Atividade indisponível: " + error.localizedDescription
+            self.error = "Não foi possível abrir os critérios. Salve novos critérios antes de iniciar."
+        }
+        await refreshAuthorization()
+    }
+
+    private func save(_ updated: OfferPreferences) -> Bool {
+        guard let store else { return false }
+        do {
+            try store.save(updated)
+            preferences = updated
+            settingsReady = true
+            error = nil
+            return true
+        } catch {
+            self.error = "Não foi possível salvar os critérios."
+            return false
         }
     }
 
     private func enableNotifications() async {
         do {
             let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
-            status = allowed ? "Avisos autorizados. Confira se Banners estão ativos nos Ajustes."
-                             : "Avisos desativados. Você pode habilitá-los nos Ajustes."
+            error = allowed ? nil : "Ative as notificações do USA Work Kit nos Ajustes do iPhone."
         } catch {
-            status = "Não foi possível solicitar notificações."
+            self.error = "Não foi possível solicitar notificações."
         }
+        await refreshAuthorization()
     }
 
-    private func scheduleControlNotification(label: String) async {
-        let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-        guard settings.authorizationStatus == .authorized else {
-            status = "A autorização de avisos não está disponível para este build."
-            return
+    private func refreshAuthorization() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        notificationsReady = settings.authorizationStatus == .authorized
+            && settings.alertSetting == .enabled
+    }
+}
+
+private struct BetaFeedback: View {
+    @State private var platform = OfferPlatform.uber
+    @State private var kind = "Sugestão"
+    @State private var description = ""
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Aplicativo de trabalho", selection: $platform) {
+                    ForEach(OfferPlatform.allCases) { item in Text(item.rawValue).tag(item) }
+                }
+                Picker("Assunto", selection: $kind) {
+                    ForEach(["Sugestão", "Banner ausente", "Dados incorretos", "Classificação divergente",
+                             "Captura interrompida", "Outro"], id: \.self) { Text($0) }
+                }
+                TextField("Conte o que esperava e o que aconteceu", text: $description, axis: .vertical)
+                    .lineLimit(3...8)
+            } footer: {
+                Text("Inclua apenas detalhes da oferta necessários para entender o problema. Evite nomes, endereços, imagens da tela e credenciais.")
+            }
+            Section {
+                ShareLink(item: feedback) { Label("Copiar ou compartilhar feedback", systemImage: "square.and.arrow.up") }
+                Text("Para enviar ao responsável pela beta, copie o texto e use Enviar Feedback Beta na ficha do app no TestFlight.")
+                    .font(.footnote)
+            }
         }
-        let request = PresentationProbe.request(id: PresentationProbe.controlPrefix + UUID().uuidString,
-            title: "Work Kit Lab • " + label, body: "Controle do app principal. Sem análise de oferta.",
-            values: ["route": label, "requestMs": PresentationProbe.millis(Date())],
-            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false))
-        do {
-            try await center.add(request)
-            status = "Controle solicitado. Abra o Demo agora e observe por 8 segundos."
-        } catch { status = "Falha ao solicitar o controle: " + error.localizedDescription }
+        .navigationTitle("Feedback")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func updateActivityControl() async {
-        guard let activity = Activity<OfferActivity>.activities.first(where: {
-            $0.attributes.sessionExpires > Date() && [.active, .stale].contains($0.activityState)
-        }) else {
-            status = "Prepare primeiro uma Atividade ao Vivo."
-            return
-        }
-        let expires = PresentationProbe.deadline(requestedAt: Date(), sessionExpires: activity.attributes.sessionExpires)
-        let state = OfferActivity.ContentState(phase: .control, expires: expires)
-        await activity.update(ActivityContent(state: state, staleDate: expires))
-        status = "Atualização de controle solicitada pelo Lab. Confira no cartão da tela bloqueada."
+    private var feedback: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "beta"
+        return "USA Work Kit \(version) · iOS \(UIDevice.current.systemVersion)\n\(platform.rawValue) · \(kind)\n\(description)"
     }
+}
 
-    private func refreshReport() async {
-        let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-        let activity = Activity<OfferActivity>.activities.map {
-            "\($0.activityState) / \($0.content.state.phase.rawValue)"
-        }.joined(separator: ", ")
-        let items = await center.deliveredNotifications()
-        let relevant = items.filter {
-            let id = $0.request.identifier
-            return id.hasPrefix(PresentationProbe.offerPrefix) || id.hasPrefix(PresentationProbe.controlPrefix)
-        }.sorted { $0.date < $1.date }.suffix(16)
-        var lines = [
-            "Cartões no Lab: " + (activity.isEmpty ? "nenhum" : activity),
-            "Avisos do piloto na Central: \(relevant.count)",
-            "Alertas=\(settings.alertSetting.rawValue) Central=\(settings.notificationCenterSetting.rawValue) Resumo=\(settings.scheduledDeliverySetting.rawValue)"
-        ]
-        for item in relevant {
-            let info = item.request.content.userInfo
-            let route = info["route"] as? String ?? ""
-            let trace = info["trace"] as? String ?? ""
-            let fields = ["frameMs","ocrMs","requestMs","processingMs"].compactMap { key in
-                (info[key] as? NSNumber).map { key + "=" + $0.stringValue }
-            }.joined(separator: " ")
-            lines.append("[\(trace)] \(route) \(info["offer"] as? String ?? "")")
-            lines.append(fields + " entregueMs=\(PresentationProbe.millis(item.date))")
+private struct BetaDiagnostics: View {
+    @State private var messages: [String] = []
+
+    var body: some View {
+        List {
+            if messages.isEmpty { Text("Nenhum aviso na Central de Notificações.") }
+            ForEach(messages, id: \.self) { Text($0).font(.footnote).textSelection(.enabled) }
         }
-        report = lines.joined(separator: "\n")
-    }
-
-    private func endActivities() async {
-        for activity in Activity<OfferActivity>.activities {
-            await activity.end(nil, dismissalPolicy: .immediate)
+        .navigationTitle("Diagnóstico")
+        .task {
+            let items = await UNUserNotificationCenter.current().deliveredNotifications()
+            messages = items.filter { $0.request.identifier.hasPrefix(PresentationProbe.offerPrefix) }
+                .sorted { $0.date > $1.date }.prefix(16).map { item in
+                    let info = item.request.content.userInfo
+                    let trace = info["trace"] as? String ?? ""
+                    let processing = (info["processingMs"] as? NSNumber)?.stringValue ?? "?"
+                    return "\(item.request.content.title)\n\(trace) · análise em \(processing) ms"
+                }
         }
     }
 }

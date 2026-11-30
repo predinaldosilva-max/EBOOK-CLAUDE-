@@ -1,67 +1,63 @@
-name: Validar piloto iOS sem publicar
+name: Validar beta iOS sem publicar
 on:
   push:
-    branches: [feature/ios-real-offer-validation]
+    branches: [feature/ios-user-beta]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  simulator:
-    runs-on: macos-15-intel
-    timeout-minutes: 18
+  beta:
+    runs-on: macos-26
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Generate Xcode project
         working-directory: native/ios
         run: |
+          set -euo pipefail
+          xcodebuild -version
+          test "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" -ge 26
           if ! command -v xcodegen >/dev/null; then
             brew install xcodegen
           fi
           xcodegen generate
-      - name: Build and run engine tests on iOS Simulator
-        working-directory: native/ios
-        run: |
-          DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].values.flatten.find { |x| x["name"].start_with?("iPhone ") }; abort "No iPhone simulator" unless d; puts d["udid"]')
-          xcodebuild test -project WorkKitPilot.xcodeproj -scheme WorkKitPilot -destination "id=$DEVICE" CODE_SIGNING_ALLOWED=NO
-
-      - name: Package device builds for development signing
+      - name: Run beta and capture regression tests on iOS Simulator
         working-directory: native/ios
         run: |
           set -euo pipefail
-          xcodebuild build -project WorkKitPilot.xcodeproj -scheme WorkKitPilot -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/uwk-device" CODE_SIGNING_ALLOWED=NO
-          products="$RUNNER_TEMP/uwk-device/Build/Products/Release-iphoneos"
-          host="$products/WorkKitPilot.app"
-          capture="$host/PlugIns/WorkKitCapture.appex"
-          widget="$host/PlugIns/WorkKitLiveCard.appex"
-          demo="$products/WorkKitFixture.app"
-          mkdir -p device-packages
-          codesign --force --sign - "$capture"
-          codesign --force --sign - "$widget"
-          codesign --force --sign - "$host"
-          codesign --force --sign - "$demo"
-          codesign --verify --deep --strict "$host"
-          codesign --verify --strict "$demo"
-          for item in "$host" "$capture" "$widget" "$demo"; do
-            if codesign -d --entitlements - "$item" 2>/dev/null | grep -q com.apple.security.application-groups; then
-              echo "Unexpected App Group entitlement: $item"
-              exit 1
-            fi
+          DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].values.flatten.find { |x| x["name"].start_with?("iPhone ") }; abort "No iPhone simulator" unless d; puts d["udid"]')
+          xcodebuild test -project WorkKitPilot.xcodeproj -scheme WorkKitPilot -destination "id=$DEVICE" CODE_SIGNING_ALLOWED=NO
+      - name: Archive the beta for distribution signing
+        working-directory: native/ios
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/USA-Work-Kit-Beta.xcarchive"
+          xcodebuild archive -project WorkKitPilot.xcodeproj -scheme WorkKitPilot -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$archive" CODE_SIGNING_ALLOWED=NO
+          app="$archive/Products/Applications/WorkKitPilot.app"
+          capture="$app/PlugIns/WorkKitCapture.appex"
+          widget="$app/PlugIns/WorkKitLiveCard.appex"
+          for bundle in "$app" "$capture" "$widget"; do
+            test "$( /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$bundle/Info.plist" )" = '0.9.0'
+            test "$( /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$bundle/Info.plist" )" = '1'
           done
-
-          package() {
-            dir=$(mktemp -d)
-            mkdir "$dir/Payload"
-            ditto "$1" "$dir/Payload/$(basename "$1")"
-            dest="$PWD/device-packages/$2"
-            (cd "$dir" && /usr/bin/zip -q -r "$dest" Payload)
-          }
-          package "$host" Work-Kit-Validacao.ipa
-          unzip -l device-packages/Work-Kit-Validacao.ipa | grep -E 'PlugIns/.+\.appex/Info\.plist'
-          (cd device-packages && shasum -a 256 *.ipa > SHA256SUMS.txt)
+          for bundle in "$app" "$capture"; do
+            test "$( /usr/libexec/PlistBuddy -c 'Print WorkKitSettingsGroup' "$bundle/Info.plist" )" = 'group.com.usaworkkit.beta'
+          done
+          for ent in Host/Beta.entitlements Capture/Beta.entitlements; do
+            test "$( /usr/libexec/PlistBuddy -c 'Print com.apple.security.application-groups:0' "$ent" )" = '$(WORKKIT_GROUP)'
+          done
+          test -f "$capture/trip-assistant.js"
+          test -f "$app/Assets.car"
+          test "$(find "$archive/Products/Applications" -maxdepth 1 -name '*.app' | wc -l | tr -d ' ')" = 1
+          mkdir -p beta-package
+          ditto -c -k --keepParent "$archive" beta-package/USA-Work-Kit-Beta-xcarchive.zip
+          cp BETA-IPHONE.md beta-package/
+          (cd beta-package && shasum -a 256 USA-Work-Kit-Beta-xcarchive.zip > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: work-kit-ios-real-offer-validation
-          path: native/ios/device-packages/
+          name: usa-work-kit-ios-beta-unsigned
+          path: native/ios/beta-package/
           if-no-files-found: error

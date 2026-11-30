@@ -21,13 +21,20 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var scannedFrames = 0
     private var nextHeartbeat = TimeInterval.zero
     private var submitted = 0
+    private var preferences = OfferPreferences()
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         guard engine != nil else {
             stop("Motor de análise indisponível.")
             return
         }
-        deadline = ProcessInfo.processInfo.systemUptime + 600
+        guard let store = OfferPreferenceStore.shared(),
+              let configured = try? store.load() else {
+            stop("Não foi possível ler os critérios. Abra o USA Work Kit e confira a instalação.")
+            return
+        }
+        preferences = configured
+        deadline = ProcessInfo.processInfo.systemUptime + 3600
         activityID = candidateActivity(in: Activity<OfferActivity>.activities, now: Date())?.id
         logger.info("Broadcast começou às \(PresentationProbe.millis(Date()), privacy: .public) ms UTC.")
     }
@@ -58,7 +65,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         guard sampleBufferType == .video, !paused, !stopped else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now < deadline else {
-            stop("Tempo de captura do piloto encerrado.")
+            stop("Sessão de captura encerrada após 60 minutos.")
             return
         }
         receivedFrames += 1
@@ -91,7 +98,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private func observe(_ text: String, frameAt: Date, frameUptime: TimeInterval) {
         let signal = PilotSignal.read(from: text)
         let result = signal.flatMap { engine?.parse($0.parserInput(text)) }
-        let candidate = signal == nil ? engine?.parseRealCandidate(text) : nil
+        let candidate = signal == nil ? engine?.parseRealCandidate(text, preferences: preferences) : nil
         let recognizedAt = Date()
         let processingMs = Int((ProcessInfo.processInfo.systemUptime - frameUptime) * 1000)
         if let offer = liveGate.observe(signal == .live ? result : nil) {
@@ -114,9 +121,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     private func present(_ offer: OfferResult, live: Bool, real: Bool = false, frameAt: Date, recognizedAt: Date, processingMs: Int) {
-        // Limit lab output without removing already delivered test evidence.
-        guard submitted < 30 else { return }
-        submitted += 1
+        if !real {
+            guard submitted < 30 else { return }
+            submitted += 1
+        }
         let requestedAt = Date()
         let trace = String(UUID().uuidString.prefix(8))
         let activities = live ? Activity<OfferActivity>.activities : []
@@ -140,13 +148,14 @@ final class SampleHandler: RPBroadcastSampleHandler {
             return
         }
 
-        let reason = real ? "validação em campo" : !live ? "banner da extensão"
+        let reason = real ? "análise no aparelho" : !live ? "banner da extensão"
             : activities.isEmpty ? "fallback: nenhuma atividade visível"
             : "fallback: nenhuma atividade elegível e inequívoca"
         let currency = FloatingPointFormatStyle<Double>.Currency(code: "USD", locale: Locale(identifier: "en_US"))
+        let marker = OfferBadge(rawValue: offer.verdict).map { $0.marker + " " } ?? ""
         let body = "\(offer.total.formatted(currency)) · \(offer.hourly.formatted(currency))/h · \(offer.perMile.formatted(currency))/mi"
         let request = PresentationProbe.request(id: PresentationProbe.offerPrefix + UUID().uuidString,
-            title: "\(offer.platform) — \(offer.verdict)", body: body + " · " + trace, values: [
+            title: "\(marker)\(offer.platform) — \(offer.verdict)", body: body + " · " + trace, values: [
                 "trace": trace, "route": reason, "activity": states,
                 "frameMs": PresentationProbe.millis(frameAt), "ocrMs": PresentationProbe.millis(recognizedAt),
                 "requestMs": PresentationProbe.millis(requestedAt), "processingMs": processingMs,

@@ -14,7 +14,6 @@ struct OfferResult: Equatable {
 final class OfferEngine {
     private let context: JSContext
     private let api: JSValue
-    private let settings: JSValue
 
     init?(bundle: Bundle) {
         guard let context = JSContext() else { return nil }
@@ -25,29 +24,24 @@ final class OfferEngine {
             context.evaluateScript(source)
             if context.exception != nil { return nil }
         }
-        guard let api = context.objectForKeyedSubscript("TripAssistant"),
-              let settings = api.invokeMethod("profiles", withArguments: [])
-                .objectForKeyedSubscript("settings").objectForKeyedSubscript("standard"),
-              !settings.isUndefined
-        else { return nil }
+        guard let api = context.objectForKeyedSubscript("TripAssistant"), !api.isUndefined else { return nil }
         self.context = context
         self.api = api
-        self.settings = settings
     }
 
     func parse(_ text: String) -> OfferResult? {
         guard text.localizedCaseInsensitiveContains("WORKKIT DEMO OFFER") else { return nil }
-        return analyze(text)
+        return analyze(text, preferences: OfferPreferences())
     }
 
-    func parseRealCandidate(_ text: String) -> OfferResult? {
+    func parseRealCandidate(_ text: String, preferences: OfferPreferences = OfferPreferences()) -> OfferResult? {
         guard PilotSignal.read(from: text) == nil,
               !text.localizedCaseInsensitiveContains("WORKKIT DEMO"),
               text.split(whereSeparator: \.isNewline).contains(where: { line in
                   Self.offerActions.contains(String(line).trimmingCharacters(in: .whitespaces).lowercased())
               })
         else { return nil }
-        return analyze(text)
+        return analyze(text, preferences: preferences)
     }
 
     // An explicit offer action and an unambiguous platform, fare and route
@@ -57,10 +51,15 @@ final class OfferEngine {
         "aceptar", "aceptar oferta", "aceitar", "aceitar oferta", "match", "match request"
     ]
 
-    private func analyze(_ text: String) -> OfferResult? {
+    private func analyze(_ text: String, preferences: OfferPreferences) -> OfferResult? {
         context.exception = nil
         guard let parsed = api.invokeMethod("parse", withArguments: [String(text.prefix(6000))]),
-              let analysis = api.invokeMethod("analyze", withArguments: [parsed, settings, true]),
+              let label = parsed.forProperty("platform")?.toString(),
+              let recognizedPlatform = OfferPlatform(rawValue: label),
+              !preferences.disabled.contains(recognizedPlatform),
+              let analysis = api.invokeMethod("analyze", withArguments: [
+                  parsed, preferences.criteria(for: recognizedPlatform).engineValues, true
+              ]),
               context.exception == nil,
               let values = analysis.toDictionary(),
               let platform = values["platform"] as? String, !platform.isEmpty,
