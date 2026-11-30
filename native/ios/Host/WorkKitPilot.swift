@@ -107,7 +107,17 @@ private struct PilotView: View {
 private struct BroadcastPicker: UIViewRepresentable {
     func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
         let view = RPSystemBroadcastPickerView()
-        view.preferredExtension = Bundle.main.object(forInfoDictionaryKey: "WorkKitCaptureBundle") as? String
+        // Resolve the installed identifier after development re-signing.
+        if let url = Bundle.main.builtInPlugInsURL,
+           let plugins = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil),
+           let capture = plugins.compactMap({ Bundle(url: $0) }).first(where: { plugin in
+               let info = plugin.object(forInfoDictionaryKey: "NSExtension") as? [String: Any]
+               return info?["NSExtensionPointIdentifier"] as? String == "com.apple.broadcast-services-upload"
+           }) {
+            view.preferredExtension = capture.bundleIdentifier
+        } else {
+            view.preferredExtension = Bundle.main.object(forInfoDictionaryKey: "WorkKitCaptureBundle") as? String
+        }
         view.showsMicrophoneButton = false
         return view
     }

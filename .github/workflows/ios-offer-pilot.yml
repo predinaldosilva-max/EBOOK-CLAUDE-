@@ -25,3 +25,40 @@ jobs:
         run: |
           DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].values.flatten.find { |x| x["name"].start_with?("iPhone ") }; abort "No iPhone simulator" unless d; puts d["udid"]')
           xcodebuild test -project WorkKitPilot.xcodeproj -scheme WorkKitPilot -destination "id=$DEVICE" CODE_SIGNING_ALLOWED=NO
+
+      - name: Package device builds for development signing
+        working-directory: native/ios
+        run: |
+          set -euo pipefail
+          xcodebuild build -project WorkKitPilot.xcodeproj -scheme WorkKitPilot -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/uwk-device" CODE_SIGNING_ALLOWED=NO
+          products="$RUNNER_TEMP/uwk-device/Build/Products/Release-iphoneos"
+          host="$products/WorkKitPilot.app"
+          capture="$host/PlugIns/WorkKitCapture.appex"
+          widget="$host/PlugIns/WorkKitLiveCard.appex"
+          demo="$products/WorkKitFixture.app"
+          mkdir -p device-packages
+          groups="$RUNNER_TEMP/uwk-lab-entitlements.plist"
+          /usr/libexec/PlistBuddy -c 'Add :com.apple.security.application-groups array' -c 'Add :com.apple.security.application-groups:0 string group.com.usaworkkit.pilot' "$groups"
+          codesign --force --sign - --entitlements "$groups" "$capture"
+          codesign --force --sign - "$widget"
+          codesign --force --sign - --entitlements "$groups" "$host"
+          codesign --force --sign - "$demo"
+          codesign --verify --deep --strict "$host"
+          codesign --verify --strict "$demo"
+
+          package() {
+            dir=$(mktemp -d)
+            mkdir "$dir/Payload"
+            ditto "$1" "$dir/Payload/$(basename "$1")"
+            dest="$PWD/device-packages/$2"
+            (cd "$dir" && /usr/bin/zip -q -r "$dest" Payload)
+          }
+          package "$host" Work-Kit-Lab.ipa
+          package "$demo" Work-Kit-Demo-Offers.ipa
+          unzip -l device-packages/Work-Kit-Lab.ipa | grep -E 'PlugIns/.+\.appex/Info\.plist'
+          (cd device-packages && shasum -a 256 *.ipa > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: work-kit-ios-device-pilot
+          path: native/ios/device-packages/
+          if-no-files-found: error

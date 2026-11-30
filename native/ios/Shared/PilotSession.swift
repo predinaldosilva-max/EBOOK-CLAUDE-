@@ -8,7 +8,10 @@ struct PilotSession: Codable {
     static var storage: URL? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "WorkKitAppGroup") as? String
         else { return nil }
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
+        // AltStore adjusts the App Group to the tester's signing team.
+        let provisioned = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []
+        let groupID = provisioned.first { $0 == group || $0.hasPrefix(group + ".") } ?? group
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)
     }
 
     private static let file = "pilot-session.json"
