@@ -1,7 +1,7 @@
 name: Validar piloto iOS sem publicar
 on:
   push:
-    branches: [feature/ios-pilot-presentation-diagnostics]
+    branches: [feature/ios-real-offer-validation]
   workflow_dispatch:
 
 permissions:
@@ -57,12 +57,11 @@ jobs:
             dest="$PWD/device-packages/$2"
             (cd "$dir" && /usr/bin/zip -q -r "$dest" Payload)
           }
-          package "$host" Work-Kit-Lab.ipa
-          package "$demo" Work-Kit-Demo-Offers.ipa
-          unzip -l device-packages/Work-Kit-Lab.ipa | grep -E 'PlugIns/.+\.appex/Info\.plist'
+          package "$host" Work-Kit-Validacao.ipa
+          unzip -l device-packages/Work-Kit-Validacao.ipa | grep -E 'PlugIns/.+\.appex/Info\.plist'
           (cd device-packages && shasum -a 256 *.ipa > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: work-kit-ios-presentation-diagnostics
+          name: work-kit-ios-real-offer-validation
           path: native/ios/device-packages/
           if-no-files-found: error

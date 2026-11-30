@@ -12,7 +12,7 @@ struct WorkKitPilotApp: App {
 
 private struct PilotView: View {
     @State private var working = false
-    @State private var status = "Pronto para iniciar. Diagnóstico de apresentação."
+    @State private var status = "Pronto para iniciar. Validação de ofertas."
     @State private var report = ""
 
     var body: some View {
@@ -44,7 +44,7 @@ private struct PilotView: View {
                         BroadcastPicker().frame(width: 44, height: 44)
                             .accessibilityLabel("Controle de captura do iOS")
                     }
-                    Text("Use somente com o app de ofertas fictícias. Mantenha o microfone desligado. O piloto analisa a tela localmente e para ao vencer a sessão de 10 minutos.")
+                    Text("Ao iniciar, o iOS captura a tela. Use apenas em telas de oferta autorizadas e pare antes de abrir telas privadas. A análise é local, sem guardar imagens nem o texto capturado. O aviso contém apenas os dados da oferta. A sessão dura até 10 minutos.")
                         .font(.footnote)
                 }
                 Section("Diagnóstico local") {
@@ -65,7 +65,7 @@ private struct PilotView: View {
                     }.disabled(working)
                 }
             }
-            .navigationTitle("Work Kit Lab")
+            .navigationTitle("Work Kit Validação")
         }
     }
 

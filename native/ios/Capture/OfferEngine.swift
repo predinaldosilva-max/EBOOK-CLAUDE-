@@ -36,9 +36,28 @@ final class OfferEngine {
     }
 
     func parse(_ text: String) -> OfferResult? {
-        // The pilot accepts only controlled, synthetic offers. This prevents
-        // ordinary app screens and customer information from entering the test.
         guard text.localizedCaseInsensitiveContains("WORKKIT DEMO OFFER") else { return nil }
+        return analyze(text)
+    }
+
+    func parseRealCandidate(_ text: String) -> OfferResult? {
+        guard PilotSignal.read(from: text) == nil,
+              !text.localizedCaseInsensitiveContains("WORKKIT DEMO"),
+              text.split(whereSeparator: \.isNewline).contains(where: { line in
+                  Self.offerActions.contains(String(line).trimmingCharacters(in: .whitespaces).lowercased())
+              })
+        else { return nil }
+        return analyze(text)
+    }
+
+    // An explicit offer action and an unambiguous platform, fare and route
+    // are required. The offer text cannot identify the foreground app itself.
+    private static let offerActions: Set<String> = [
+        "accept", "accept offer", "accept batch", "accept delivery", "accept ride",
+        "aceptar", "aceptar oferta", "aceitar", "aceitar oferta", "match", "match request"
+    ]
+
+    private func analyze(_ text: String) -> OfferResult? {
         context.exception = nil
         guard let parsed = api.invokeMethod("parse", withArguments: [String(text.prefix(6000))]),
               let analysis = api.invokeMethod("analyze", withArguments: [parsed, settings, true]),

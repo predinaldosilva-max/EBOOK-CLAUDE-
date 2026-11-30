@@ -53,6 +53,30 @@ final class PresentationDiagnosticsTests: XCTestCase {
         print("Vision + análise em simulador (ms): \(processing)")
     }
 
+    @MainActor
+    func testRecognizesMarkerlessOfferFromPixels() throws {
+        let engine = try XCTUnwrap(OfferEngine(bundle: Bundle(for: Self.self)))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let lines = ["DoorDash", "$11.00 guaranteed", "Total 5 mi", "Total 30 min", "Accept"]
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 720, height: 440), format: format).image {
+            $0.cgContext.setFillColor(UIColor.white.cgColor)
+            $0.cgContext.fill(CGRect(x: 0, y: 0, width: 720, height: 440))
+            for (row, line) in lines.enumerated() {
+                (line as NSString).draw(at: CGPoint(x: 35, y: 34 + row * 64),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 34, weight: .bold),
+                                     .foregroundColor: UIColor.black])
+            }
+        }
+        let text = try CaptureOCR.read(VNImageRequestHandler(cgImage: try XCTUnwrap(image.cgImage)))
+        XCTAssertNil(PilotSignal.read(from: text))
+        let offer = try XCTUnwrap(engine.parseRealCandidate(text))
+        XCTAssertEqual(offer.platform, "DoorDash")
+        XCTAssertEqual(offer.hourly, 22, accuracy: 0.001)
+        XCTAssertEqual(offer.perMile, 2.2, accuracy: 0.001)
+        XCTAssertEqual(offer.verdict, "MAYBE")
+    }
+
     func testNotificationRequestsAreActiveDistinctAndRetainTrace() {
         let first = PresentationProbe.request(id: "workkit.lab.offer.1", title: "Lab", body: "Oferta",
                                                values: ["trace": "A"])

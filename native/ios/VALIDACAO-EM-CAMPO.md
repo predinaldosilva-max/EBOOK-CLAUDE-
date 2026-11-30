@@ -1,0 +1,11 @@
+# Work Kit Validação no iPhone
+
+O Work Kit Validação é um build isolado para testar o banner em telas de oferta sem o marcador do Demo. O Lab aprovado e o Demo instalado podem ser mantidos. O build analisa no iPhone e não guarda os quadros nem o texto do OCR. O aviso guarda localmente os números da oferta, a plataforma, o veredito, os horários e um identificador de diagnóstico. O iOS controla a apresentação e a permanência de avisos.
+
+1. No Sideloadly, escolha o `Work-Kit-Validacao.ipa`, o iPhone conectado e a mesma conta pessoal usada no Lab. Mantenha as extensões. Se usar um identificador personalizado, escolha um diferente do Lab. Abra o **Work Kit Validação** no aparelho.
+2. Autorize os avisos desse aplicativo. Abra o controle de transmissão do iOS, selecione **Work Kit Validação Capture** e inicie quando estiver pronto para observar ofertas autorizadas, com o aparelho parado. A sessão termina em até 10 minutos. As ofertas reais usam o banner e dispensam preparar a Atividade ao Vivo.
+3. Em cada plataforma efetivamente testada, observe uma oferta, sem precisar aceitá-la. Registre se apareceu um banner enquanto a oferta estava visível. Compare valor, milhas, minutos, ganho por hora, ganho por milha e a classificação. Se houver dois trechos, confira a soma. Observe se há repetição desnecessária do banner para a mesma oferta.
+4. Encerre a transmissão pelo controle do iOS antes de abrir telas privadas. Confira **Diagnóstico local** e procure a rota **validação em campo**. Se o banner faltar, anote se o aviso chegou à Central. Registre somente os campos da oferta, o identificador e, se necessário, uma imagem autorizada com nomes, endereços, mapa, dados do cliente e notificações pessoais ocultos.
+5. Uma plataforma só fica aprovada quando a oferta autorizada gera o banner correto no aparelho. Uma oferta sem duração, sem identificação ou com números conflitantes pode ser descartada pelo filtro. Registre essas omissões com os rótulos e números visíveis para distinguir mudança de layout, leitura incompleta e supressão do banner pelo iOS.
+
+O perfil de teste usa mínimo de US$ 23/h e US$ 1,25/mi, com máximo de 15 mi e 60 min. Se houver ofertas compatíveis durante a mesma rodada, observe um MAYBE próximo do mínimo e um SKIP abaixo dele. A decisão continua com o motorista.

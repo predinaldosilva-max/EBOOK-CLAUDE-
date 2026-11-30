@@ -11,6 +11,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private let logger = Logger(subsystem: "com.usaworkkit.pilot", category: "Capture")
     private var liveGate = OfferGate()
     private var bannerGate = OfferGate()
+    private var realGate = OfferGate()
     private var lastScan = TimeInterval.zero
     private var deadline = TimeInterval.zero
     private var activityID: String?
@@ -35,6 +36,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         paused = true
         liveGate = OfferGate()
         bannerGate = OfferGate()
+        realGate = OfferGate()
         logger.info("Broadcast pausado pelo iOS.")
     }
 
@@ -89,6 +91,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private func observe(_ text: String, frameAt: Date, frameUptime: TimeInterval) {
         let signal = PilotSignal.read(from: text)
         let result = signal.flatMap { engine?.parse($0.parserInput(text)) }
+        let candidate = signal == nil ? engine?.parseRealCandidate(text) : nil
         let recognizedAt = Date()
         let processingMs = Int((ProcessInfo.processInfo.systemUptime - frameUptime) * 1000)
         if let offer = liveGate.observe(signal == .live ? result : nil) {
@@ -96,6 +99,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
         }
         if let offer = bannerGate.observe(signal == .banner ? result : nil) {
             present(offer, live: false, frameAt: frameAt, recognizedAt: recognizedAt, processingMs: processingMs)
+        }
+        if let offer = realGate.observe(candidate) {
+            present(offer, live: false, real: true, frameAt: frameAt, recognizedAt: recognizedAt, processingMs: processingMs)
         }
     }
 
@@ -107,7 +113,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         return candidates.count == 1 ? candidates.first : nil
     }
 
-    private func present(_ offer: OfferResult, live: Bool, frameAt: Date, recognizedAt: Date, processingMs: Int) {
+    private func present(_ offer: OfferResult, live: Bool, real: Bool = false, frameAt: Date, recognizedAt: Date, processingMs: Int) {
         // Limit lab output without removing already delivered test evidence.
         guard submitted < 30 else { return }
         submitted += 1
@@ -116,7 +122,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         let activities = live ? Activity<OfferActivity>.activities : []
         let states = activities.map { String(describing: $0.activityState) }.joined(separator: ",")
         let summary = "\(offer.platform) total=\(offer.total) mi=\(offer.miles) min=\(offer.minutes) hora=\(offer.hourly) milha=\(offer.perMile) \(offer.verdict)"
-        logger.info("[\(trace, privacy: .public)] \(summary, privacy: .public) quadro=\(PresentationProbe.millis(frameAt)) OCR=\(PresentationProbe.millis(recognizedAt)) solicitacao=\(PresentationProbe.millis(requestedAt)) processamento_ms=\(processingMs) atividades=\(states, privacy: .public)")
+        logger.info("[\(trace, privacy: .public)] \(summary, privacy: .private) quadro=\(PresentationProbe.millis(frameAt)) OCR=\(PresentationProbe.millis(recognizedAt)) solicitacao=\(PresentationProbe.millis(requestedAt)) processamento_ms=\(processingMs) atividades=\(states, privacy: .public)")
 
         if live, let activity = candidateActivity(in: activities, now: requestedAt) {
             activityID = activity.id
@@ -134,7 +140,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
             return
         }
 
-        let reason = !live ? "banner da extensão"
+        let reason = real ? "validação em campo" : !live ? "banner da extensão"
             : activities.isEmpty ? "fallback: nenhuma atividade visível"
             : "fallback: nenhuma atividade elegível e inequívoca"
         let currency = FloatingPointFormatStyle<Double>.Currency(code: "USD", locale: Locale(identifier: "en_US"))
