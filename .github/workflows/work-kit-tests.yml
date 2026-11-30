@@ -1,7 +1,7 @@
 name: Validar USA Work Kit sem publicar
 on:
   push:
-    branches: [usa-work-kit-2-protecao-local]
+    branches: [usa-work-kit-2-protecao-local, feature/workkit-offer-assistant]
   pull_request:
     paths: ['admin/**', 'migrations/**', 'usa-work-kit/**', 'server/**', 'tests/**', 'package*.json', 'schema.sql', 'wrangler*.jsonc']
 permissions:
@@ -44,6 +44,7 @@ jobs:
       - run: node tests/admin-login-browser.mjs
       - run: node tests/licensing-browser.cjs
       - run: node tests/protection-intelligence-browser.cjs
+      - run: node tests/trip-assistant-browser.mjs
       - run: node tests/pwa-browser.cjs
       - run: node tests/preventive-browser.cjs
       - run: node tests/earnings-audit-browser.cjs

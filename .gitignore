@@ -13,3 +13,6 @@ qa-output/
 uwk-before-*.sql
 uwk-legacy-*.json
 uwk-batch-export-key.txt
+
+# Reproducible OCR assets generated from the locked npm dependencies.
+usa-work-kit/js/vendor/trip-ocr/
