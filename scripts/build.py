@@ -19,6 +19,11 @@ PUBLIC += ('usa-work-kit/js/protection-intelligence-i18n.js', 'usa-work-kit/js/p
 # New local protection assets only; no database, fixture or secret is published.
 PUBLIC += ('usa-work-kit/js/earnings.js','usa-work-kit/js/earnings-ui.js','usa-work-kit/js/v22-i18n.js','usa-work-kit/css/tokens.css','usa-work-kit/assets/brand-original.jpeg', 'usa-work-kit/js/protection-daily-i18n.js','usa-work-kit/js/protection-preventive.js','usa-work-kit/js/protection-daily-ui.js', 'usa-work-kit/js/protection-i18n.js', 'usa-work-kit/js/vault.js', 'usa-work-kit/js/protection-ui.js', 'usa-work-kit/js/protection-reports.js', 'usa-work-kit/js/vendor/pdf-lib.min.js', 'usa-work-kit/js/vendor/fontkit.umd.min.js', 'usa-work-kit/js/vendor/fflate.js', 'usa-work-kit/js/vendor/pdf-lib.LICENSE', 'usa-work-kit/js/vendor/fontkit.LICENSE', 'usa-work-kit/js/vendor/fflate.LICENSE', 'usa-work-kit/assets/DejaVuSans.ttf', 'usa-work-kit/assets/DejaVuSans.LICENSE')
 
+# The historical Pages mirror includes the UI shell. OCR binaries are
+# prepared from the lockfile for the Cloudflare Worker distribution.
+PUBLIC += ('usa-work-kit/css/trip-assistant.css', 'usa-work-kit/js/trip-assistant.js',
+           'usa-work-kit/js/trip-capture.js', 'usa-work-kit/js/trip-ui.js')
+
 class Resources(HTMLParser):
     def __init__(self):
         super().__init__()
