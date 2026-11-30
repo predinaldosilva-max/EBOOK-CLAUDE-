@@ -1,6 +1,7 @@
 import ActivityKit
 import ReplayKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct WorkKitPilotApp: App {
@@ -10,91 +11,94 @@ struct WorkKitPilotApp: App {
 }
 
 private struct PilotView: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var prepared = false
     @State private var working = false
-    @State private var status = ""
+    @State private var status = "Pronto para iniciar. Piloto sem App Group."
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Captura autorizada") {
-                    Text("Use somente com o app de ofertas fictícias do teste. Nenhum quadro ou áudio é salvo ou transmitido.")
-                    if prepared {
-                        HStack {
-                            Text("Abrir controle de captura do iOS")
-                            Spacer()
-                            BroadcastPicker().frame(width: 44, height: 44)
-                                .accessibilityLabel("Iniciar ou parar a captura no iOS")
-                        }
-                        Button("Encerrar análise", role: .destructive) {
-                            Task { await endSession() }
-                        }.disabled(working)
-                    } else {
-                        Button("Preparar sessão de 10 minutos") {
-                            Task { await prepareSession() }
-                        }.disabled(working)
-                    }
+                Section("1. Preparar a apresentação") {
+                    Button("Preparar Atividade ao Vivo") {
+                        Task { await prepareActivity() }
+                    }.disabled(working)
+                    Button("Permitir banners de notificação") {
+                        Task { await enableNotifications() }
+                    }.disabled(working)
+                    Button("Enviar aviso de controle em 5 segundos") {
+                        Task { await scheduleControlNotification() }
+                    }.disabled(working)
+                    Text("O aviso de controle verifica se o iOS exibe notificações deste app. Ele é separado da leitura automática.")
+                        .font(.footnote)
                 }
-                Section("Estado do teste") {
+                Section("2. Autorizar a captura pelo iOS") {
+                    HStack {
+                        Text("Iniciar ou parar transmissão")
+                        Spacer()
+                        BroadcastPicker().frame(width: 44, height: 44)
+                            .accessibilityLabel("Controle de captura do iOS")
+                    }
+                    Text("Use somente com o app de ofertas fictícias. Mantenha o microfone desligado. O piloto analisa a tela localmente e para ao vencer a sessão de 10 minutos.")
+                        .font(.footnote)
+                }
+                Section("Estado") {
                     Text(status)
-                    Button("Atualizar estado", action: refresh)
+                    Button("Encerrar Atividade ao Vivo", role: .destructive) {
+                        Task {
+                            await endActivities()
+                            status = "Atividade encerrada. Para parar a captura, use o controle do iOS."
+                        }
+                    }.disabled(working)
                 }
             }
             .navigationTitle("Work Kit Lab")
         }
-        .task { refresh() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { refresh() }
-        }
     }
 
-    private func refresh() {
-        prepared = PilotSession.load() != nil
-        status = PilotSession.status()
-    }
-
-    private func prepareSession() async {
+    private func prepareActivity() async {
         guard !working else { return }
         working = true
         defer { working = false }
-        guard PilotSession.storage != nil else {
-            status = "A assinatura do app precisa habilitar o App Group."
-            return
-        }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            status = "Atividades ao Vivo estão desativadas neste aparelho."
+            status = "Atividades ao Vivo estão desativadas. É possível testar o banner separadamente."
             return
         }
         await endActivities()
-        let id = UUID().uuidString
         let expires = Date().addingTimeInterval(600)
         do {
-            let activity = try Activity.request(
-                attributes: OfferActivity(session: id),
+            _ = try Activity.request(
+                attributes: OfferActivity(session: UUID().uuidString, sessionExpires: expires),
                 content: ActivityContent(state: .init(phase: .waiting, expires: expires), staleDate: expires)
             )
-            do {
-                try PilotSession.save(PilotSession(id: id, activityID: activity.id, expires: expires))
-            } catch {
-                await activity.end(nil, dismissalPolicy: .immediate)
-                throw error
-            }
-            PilotSession.status("Sessão preparada. Autorize a captura no controle ao lado.")
-            refresh()
+            status = "Atividade preparada. Inicie a captura e abra as ofertas fictícias."
         } catch {
-            status = error.localizedDescription
+            status = "Atividade indisponível: " + error.localizedDescription
         }
     }
 
-    private func endSession() async {
-        guard !working else { return }
-        working = true
-        defer { working = false }
-        PilotSession.clear()
-        await endActivities()
-        PilotSession.status("Análise encerrada. Use o controle do iOS se a captura ainda estiver ativa.")
-        refresh()
+    private func enableNotifications() async {
+        do {
+            let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
+            status = allowed ? "Avisos autorizados. Confira se Banners estão ativos nos Ajustes."
+                             : "Avisos desativados. Você pode habilitá-los nos Ajustes."
+        } catch {
+            status = "Não foi possível solicitar notificações."
+        }
+    }
+
+    private func scheduleControlNotification() async {
+        let center = UNUserNotificationCenter.current()
+        guard await center.notificationSettings().authorizationStatus == .authorized else {
+            status = "Autorize os banners primeiro."
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "Work Kit Lab • controle"
+        content.body = "Aviso de teste do app. Nenhuma oferta foi analisada."
+        do {
+            try await center.add(UNNotificationRequest(identifier: "workkit.lab.control",
+                content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)))
+            status = "Aviso programado. Abra outro app agora para verificar o banner."
+        } catch { status = "Não foi possível agendar o aviso de controle." }
     }
 
     private func endActivities() async {
@@ -107,7 +111,6 @@ private struct PilotView: View {
 private struct BroadcastPicker: UIViewRepresentable {
     func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
         let view = RPSystemBroadcastPickerView()
-        // Resolve the installed identifier after development re-signing.
         if let url = Bundle.main.builtInPlugInsURL,
            let plugins = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil),
            let capture = plugins.compactMap({ Bundle(url: $0) }).first(where: { plugin in

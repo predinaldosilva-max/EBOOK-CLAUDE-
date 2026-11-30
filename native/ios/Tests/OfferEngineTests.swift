@@ -21,6 +21,18 @@ final class OfferEngineTests: XCTestCase {
         XCTAssertNil(engine.parse("WORKKIT DEMO OFFER\nUberX\n$29.21"))
     }
 
+    func testRoutesOnlySyntheticOffersToDistinctPresentationChannels() throws {
+        let engine = try XCTUnwrap(OfferEngine(bundle: Bundle(for: Self.self)))
+        let offer = "\nUberX\n$29.21\n12 min (4.9 mi)\n12 min (5.1 mi)"
+        let live = PilotSignal.liveMarker + offer
+        let banner = PilotSignal.bannerMarker + offer
+        XCTAssertEqual(PilotSignal.read(from: live), .live)
+        XCTAssertEqual(PilotSignal.read(from: banner), .banner)
+        XCTAssertNil(PilotSignal.read(from: live + "\n" + banner))
+        XCTAssertNil(PilotSignal.read(from: offer))
+        XCTAssertEqual(engine.parse(PilotSignal.banner.parserInput(banner)), engine.parse(live))
+    }
+
     func testRequiresTwoFramesAndClearsDuplicatesAfterTheOfferLeaves() {
         let offer = OfferResult(platform: "Uber", total: 25, miles: 5, minutes: 30,
                                 hourly: 50, perMile: 5, verdict: "TAKE")

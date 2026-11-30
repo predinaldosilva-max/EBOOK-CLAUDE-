@@ -10,18 +10,20 @@ struct WorkKitFixtureApp: App {
         ["Instacart", "$37.00", "Total 7 mi", "Total 36 min", "12 items"],
     ]
     @State private var index: Int?
+    @State private var signal: PilotSignal = .live
     @State private var timing: Task<Void, Never>?
 
     var body: some Scene {
         WindowGroup {
             VStack(spacing: 20) {
                 Text("Ofertas fictícias").font(.title2.bold())
-                Button("Simular ofertas com intervalo") { simulate() }
+                Button("Testar Atividade ao Vivo") { simulate(.live) }
                     .buttonStyle(.borderedProminent)
+                Button("Testar banner de notificação") { simulate(.banner) }
                 Button("Parar") { timing?.cancel(); index = nil }
                 if let index {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("WORKKIT DEMO OFFER").font(.headline)
+                        Text(signal == .live ? PilotSignal.liveMarker : PilotSignal.bannerMarker).font(.headline)
                         ForEach(offers[index], id: \.self) { Text($0).font(.title3) }
                     }
                     .padding(26)
@@ -38,7 +40,8 @@ struct WorkKitFixtureApp: App {
         }
     }
 
-    private func simulate() {
+    private func simulate(_ channel: PilotSignal) {
+        signal = channel
         timing?.cancel()
         index = nil
         timing = Task { @MainActor in

@@ -1,7 +1,7 @@
 name: Validar piloto iOS sem publicar
 on:
   push:
-    branches: [feature/ios-live-offer-pilot]
+    branches: [feature/ios-pilot-no-app-group]
   workflow_dispatch:
 
 permissions:
@@ -37,14 +37,18 @@ jobs:
           widget="$host/PlugIns/WorkKitLiveCard.appex"
           demo="$products/WorkKitFixture.app"
           mkdir -p device-packages
-          groups="$RUNNER_TEMP/uwk-lab-entitlements.plist"
-          /usr/libexec/PlistBuddy -c 'Add :com.apple.security.application-groups array' -c 'Add :com.apple.security.application-groups:0 string group.com.usaworkkit.pilot' "$groups"
-          codesign --force --sign - --entitlements "$groups" "$capture"
+          codesign --force --sign - "$capture"
           codesign --force --sign - "$widget"
-          codesign --force --sign - --entitlements "$groups" "$host"
+          codesign --force --sign - "$host"
           codesign --force --sign - "$demo"
           codesign --verify --deep --strict "$host"
           codesign --verify --strict "$demo"
+          for item in "$host" "$capture" "$widget" "$demo"; do
+            if codesign -d --entitlements - "$item" 2>/dev/null | grep -q com.apple.security.application-groups; then
+              echo "Unexpected App Group entitlement: $item"
+              exit 1
+            fi
+          done
 
           package() {
             dir=$(mktemp -d)
@@ -59,6 +63,6 @@ jobs:
           (cd device-packages && shasum -a 256 *.ipa > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: work-kit-ios-device-pilot
+          name: work-kit-ios-device-no-app-group
           path: native/ios/device-packages/
           if-no-files-found: error

@@ -14,4 +14,5 @@ struct OfferActivity: ActivityAttributes {
     }
 
     var session: String
+    var sessionExpires: Date
 }
