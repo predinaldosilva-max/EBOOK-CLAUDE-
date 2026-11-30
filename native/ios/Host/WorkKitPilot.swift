@@ -12,7 +12,8 @@ struct WorkKitPilotApp: App {
 
 private struct PilotView: View {
     @State private var working = false
-    @State private var status = "Pronto para iniciar. Piloto sem App Group."
+    @State private var status = "Pronto para iniciar. Diagnóstico de apresentação."
+    @State private var report = ""
 
     var body: some View {
         NavigationStack {
@@ -24,10 +25,16 @@ private struct PilotView: View {
                     Button("Permitir banners de notificação") {
                         Task { await enableNotifications() }
                     }.disabled(working)
-                    Button("Enviar aviso de controle em 5 segundos") {
-                        Task { await scheduleControlNotification() }
+                    Button("Controle A • captura desligada") {
+                        Task { await scheduleControlNotification(label: "A · sem captura") }
                     }.disabled(working)
-                    Text("O aviso de controle verifica se o iOS exibe notificações deste app. Ele é separado da leitura automática.")
+                    Button("Controle B • captura ligada") {
+                        Task { await scheduleControlNotification(label: "B · com captura") }
+                    }.disabled(working)
+                    Button("Atualizar cartão de controle no Lab") {
+                        Task { await updateActivityControl() }
+                    }.disabled(working)
+                    Text("Os controles A e B são avisos de 5 segundos. Use as condições indicadas e aguarde no mesmo app Demo. O cartão de controle confirma a atualização pelo Lab.")
                         .font(.footnote)
                 }
                 Section("2. Autorizar a captura pelo iOS") {
@@ -39,6 +46,14 @@ private struct PilotView: View {
                     }
                     Text("Use somente com o app de ofertas fictícias. Mantenha o microfone desligado. O piloto analisa a tela localmente e para ao vencer a sessão de 10 minutos.")
                         .font(.footnote)
+                }
+                Section("Diagnóstico local") {
+                    Button("Ler avisos entregues e estado do cartão") {
+                        Task { await refreshReport() }
+                    }
+                    if !report.isEmpty {
+                        Text(report).font(.caption.monospaced()).textSelection(.enabled)
+                    }
                 }
                 Section("Estado") {
                     Text(status)
@@ -85,20 +100,63 @@ private struct PilotView: View {
         }
     }
 
-    private func scheduleControlNotification() async {
+    private func scheduleControlNotification(label: String) async {
         let center = UNUserNotificationCenter.current()
-        guard await center.notificationSettings().authorizationStatus == .authorized else {
-            status = "Autorize os banners primeiro."
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized else {
+            status = "A autorização de avisos não está disponível para este build."
             return
         }
-        let content = UNMutableNotificationContent()
-        content.title = "Work Kit Lab • controle"
-        content.body = "Aviso de teste do app. Nenhuma oferta foi analisada."
+        let request = PresentationProbe.request(id: PresentationProbe.controlPrefix + UUID().uuidString,
+            title: "Work Kit Lab • " + label, body: "Controle do app principal. Sem análise de oferta.",
+            values: ["route": label, "requestMs": PresentationProbe.millis(Date())],
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false))
         do {
-            try await center.add(UNNotificationRequest(identifier: "workkit.lab.control",
-                content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)))
-            status = "Aviso programado. Abra outro app agora para verificar o banner."
-        } catch { status = "Não foi possível agendar o aviso de controle." }
+            try await center.add(request)
+            status = "Controle solicitado. Abra o Demo agora e observe por 8 segundos."
+        } catch { status = "Falha ao solicitar o controle: " + error.localizedDescription }
+    }
+
+    private func updateActivityControl() async {
+        guard let activity = Activity<OfferActivity>.activities.first(where: {
+            $0.attributes.sessionExpires > Date() && [.active, .stale].contains($0.activityState)
+        }) else {
+            status = "Prepare primeiro uma Atividade ao Vivo."
+            return
+        }
+        let expires = PresentationProbe.deadline(requestedAt: Date(), sessionExpires: activity.attributes.sessionExpires)
+        let state = OfferActivity.ContentState(phase: .control, expires: expires)
+        await activity.update(ActivityContent(state: state, staleDate: expires))
+        status = "Atualização de controle solicitada pelo Lab. Confira no cartão da tela bloqueada."
+    }
+
+    private func refreshReport() async {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        let activity = Activity<OfferActivity>.activities.map {
+            "\($0.activityState) / \($0.content.state.phase.rawValue)"
+        }.joined(separator: ", ")
+        let items = await center.deliveredNotifications()
+        let relevant = items.filter {
+            let id = $0.request.identifier
+            return id.hasPrefix(PresentationProbe.offerPrefix) || id.hasPrefix(PresentationProbe.controlPrefix)
+        }.sorted { $0.date < $1.date }.suffix(16)
+        var lines = [
+            "Cartões no Lab: " + (activity.isEmpty ? "nenhum" : activity),
+            "Avisos do piloto na Central: \(relevant.count)",
+            "Alertas=\(settings.alertSetting.rawValue) Central=\(settings.notificationCenterSetting.rawValue) Resumo=\(settings.scheduledDeliverySetting.rawValue)"
+        ]
+        for item in relevant {
+            let info = item.request.content.userInfo
+            let route = info["route"] as? String ?? ""
+            let trace = info["trace"] as? String ?? ""
+            let fields = ["frameMs","ocrMs","requestMs","processingMs"].compactMap { key in
+                (info[key] as? NSNumber).map { key + "=" + $0.stringValue }
+            }.joined(separator: " ")
+            lines.append("[\(trace)] \(route) \(info["offer"] as? String ?? "")")
+            lines.append(fields + " entregueMs=\(PresentationProbe.millis(item.date))")
+        }
+        report = lines.joined(separator: "\n")
     }
 
     private func endActivities() async {

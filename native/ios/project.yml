@@ -8,7 +8,7 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     WORKKIT_ID: com.usaworkkit.pilot
     CODE_SIGN_STYLE: Automatic
-    CURRENT_PROJECT_VERSION: "3"
+    CURRENT_PROJECT_VERSION: "4"
 targets:
   WorkKitPilot:
     type: application
@@ -69,7 +69,7 @@ targets:
   WorkKitFixture:
     type: application
     platform: iOS
-    sources: [Fixture, Shared/PilotSignal.swift]
+    sources: [Fixture, Shared/PilotSignal.swift, Shared/LabOffer.swift]
     info:
       path: Fixture/Info.plist
       properties:
@@ -83,6 +83,9 @@ targets:
     platform: iOS
     sources:
       - Tests
+      - Capture/CaptureOCR.swift
+      - Shared/PresentationProbe.swift
+      - Shared/LabOffer.swift
       - Shared/PilotSignal.swift
       - Capture/OfferEngine.swift
       - Shared/OfferActivity.swift

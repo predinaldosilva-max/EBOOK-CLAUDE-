@@ -13,35 +13,39 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var bannerGate = OfferGate()
     private var lastScan = TimeInterval.zero
     private var deadline = TimeInterval.zero
-    private var startedAt = Date()
     private var activityID: String?
     private var paused = false
     private var stopped = false
-    private static let notificationID = "workkit.lab.synthetic-offer"
+    private var receivedFrames = 0
+    private var scannedFrames = 0
+    private var nextHeartbeat = TimeInterval.zero
+    private var submitted = 0
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         guard engine != nil else {
             stop("Motor de análise indisponível.")
             return
         }
-        startedAt = Date()
         deadline = ProcessInfo.processInfo.systemUptime + 600
-        activityID = authorizedActivity()?.id
-        logger.info("Captura iniciada pelo seletor do iOS.")
+        activityID = candidateActivity(in: Activity<OfferActivity>.activities, now: Date())?.id
+        logger.info("Broadcast começou às \(PresentationProbe.millis(Date()), privacy: .public) ms UTC.")
     }
 
     override func broadcastPaused() {
         paused = true
         liveGate = OfferGate()
         bannerGate = OfferGate()
-        clearBanner()
+        logger.info("Broadcast pausado pelo iOS.")
     }
 
-    override func broadcastResumed() { paused = false }
+    override func broadcastResumed() {
+        paused = false
+        logger.info("Broadcast retomado pelo iOS.")
+    }
 
     override func broadcastFinished() {
         stopped = true
-        clearBanner()
+        logger.info("Broadcast encerrou. Frames \(self.receivedFrames) OCR \(self.scannedFrames).")
         if let activityID,
            let activity = Activity<OfferActivity>.activities.first(where: { $0.id == activityID }) {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
@@ -55,96 +59,106 @@ final class SampleHandler: RPBroadcastSampleHandler {
             stop("Tempo de captura do piloto encerrado.")
             return
         }
+        receivedFrames += 1
+        if now >= nextHeartbeat {
+            nextHeartbeat = now + 15
+            logger.info("Frame às \(PresentationProbe.millis(Date()), privacy: .public) ms UTC. Recebidos \(self.receivedFrames) OCR \(self.scannedFrames).")
+        }
         guard now - lastScan >= 0.75 else { return }
         lastScan = now
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               CVPixelBufferGetHeight(buffer) >= CVPixelBufferGetWidth(buffer)
-        else { return }
-
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .fast
-        request.recognitionLanguages = ["en-US"]
-        request.usesLanguageCorrection = false
-        request.minimumTextHeight = 0.013
-        do {
-            try VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up).perform([request])
-            let lines = (request.results ?? [])
-                .sorted { $0.boundingBox.midY > $1.boundingBox.midY }
-                .compactMap { $0.topCandidates(1).first?.string }
-            observe(lines.joined(separator: "\n"))
-        } catch {
-            observe("")
-            logger.error("Vision não conseguiu ler o quadro.")
-        }
-    }
-
-    private func observe(_ text: String) {
-        let signal = PilotSignal.read(from: text)
-        let result = signal.flatMap { engine?.parse($0.parserInput(text)) }
-
-        if let offer = liveGate.observe(signal == .live ? result : nil) {
-            publish(offer)
-        }
-        if let offer = bannerGate.observe(signal == .banner ? result : nil) {
-            notify(offer, fallback: false)
-        }
-    }
-
-    private func authorizedActivity() -> Activity<OfferActivity>? {
-        // A different process may not see any ActivityKit handles. Avoid
-        // starting one from the extension or assuming the update is visible.
-        Activity<OfferActivity>.activities.first {
-            $0.attributes.sessionExpires > Date() &&
-            $0.attributes.sessionExpires >= startedAt &&
-            $0.attributes.sessionExpires <= startedAt.addingTimeInterval(600)
-        }
-    }
-
-    private func publish(_ offer: OfferResult) {
-        guard let activity = authorizedActivity() else {
-            logger.info("Oferta detectada. Nenhuma Atividade ao Vivo visível à extensão.")
-            notify(offer, fallback: true)
+        else {
+            observe("", frameAt: Date(), frameUptime: now)
             return
         }
-        activityID = activity.id
-        let expires = Date().addingTimeInterval(12)
-        let state = OfferActivity.ContentState(phase: .offer, platform: offer.platform,
-            total: offer.total, hourly: offer.hourly, perMile: offer.perMile,
-            verdict: offer.verdict, expires: expires)
-        let content = ActivityContent(state: state, staleDate: expires, relevanceScore: 100)
-        Task {
-            await activity.update(content, alertConfiguration: AlertConfiguration(
-                title: "USA Work Kit", body: "Oferta fictícia analisada", sound: .default))
-        }
-        logger.info("Atualização solicitada ao ActivityKit.")
-    }
-
-    private func notify(_ offer: OfferResult, fallback: Bool) {
-        let content = UNMutableNotificationContent()
-        content.title = "Work Kit Lab · " + offer.platform
-        let currency = FloatingPointFormatStyle<Double>.Currency(code: "USD", locale: Locale(identifier: "en_US"))
-        let result = "\(offer.total.formatted(currency)) · \(offer.hourly.formatted(currency))/h · \(offer.perMile.formatted(currency))/mi · \(offer.verdict)"
-        content.body = result + (fallback ? " • fallback" : " • teste de banner")
-        UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: nil)
-        ) { [logger] error in
-            if let error {
-                logger.error("Falha no banner local: \(error.localizedDescription, privacy: .public)")
-            } else {
-                logger.info("Banner solicitado ao centro de notificações.")
+        scannedFrames += 1
+        let frameAt = Date()
+        autoreleasepool {
+            do {
+                let text = try CaptureOCR.read(VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up))
+                observe(text, frameAt: frameAt, frameUptime: now)
+            } catch {
+                observe("", frameAt: frameAt, frameUptime: now)
+                let issue = error as NSError
+                logger.error("Vision falhou. Domínio \(issue.domain, privacy: .public), código \(issue.code).")
             }
         }
     }
 
-    private func clearBanner() {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
-        center.removeDeliveredNotifications(withIdentifiers: [Self.notificationID])
+    private func observe(_ text: String, frameAt: Date, frameUptime: TimeInterval) {
+        let signal = PilotSignal.read(from: text)
+        let result = signal.flatMap { engine?.parse($0.parserInput(text)) }
+        let recognizedAt = Date()
+        let processingMs = Int((ProcessInfo.processInfo.systemUptime - frameUptime) * 1000)
+        if let offer = liveGate.observe(signal == .live ? result : nil) {
+            present(offer, live: true, frameAt: frameAt, recognizedAt: recognizedAt, processingMs: processingMs)
+        }
+        if let offer = bannerGate.observe(signal == .banner ? result : nil) {
+            present(offer, live: false, frameAt: frameAt, recognizedAt: recognizedAt, processingMs: processingMs)
+        }
+    }
+
+    private func candidateActivity(in activities: [Activity<OfferActivity>], now: Date) -> Activity<OfferActivity>? {
+        let candidates = activities.filter {
+            $0.attributes.sessionExpires > now && [.active, .stale].contains($0.activityState)
+        }
+        if let activityID { return candidates.first { $0.id == activityID } }
+        return candidates.count == 1 ? candidates.first : nil
+    }
+
+    private func present(_ offer: OfferResult, live: Bool, frameAt: Date, recognizedAt: Date, processingMs: Int) {
+        // Limit lab output without removing already delivered test evidence.
+        guard submitted < 30 else { return }
+        submitted += 1
+        let requestedAt = Date()
+        let trace = String(UUID().uuidString.prefix(8))
+        let activities = live ? Activity<OfferActivity>.activities : []
+        let states = activities.map { String(describing: $0.activityState) }.joined(separator: ",")
+        let summary = "\(offer.platform) total=\(offer.total) mi=\(offer.miles) min=\(offer.minutes) hora=\(offer.hourly) milha=\(offer.perMile) \(offer.verdict)"
+        logger.info("[\(trace, privacy: .public)] \(summary, privacy: .public) quadro=\(PresentationProbe.millis(frameAt)) OCR=\(PresentationProbe.millis(recognizedAt)) solicitacao=\(PresentationProbe.millis(requestedAt)) processamento_ms=\(processingMs) atividades=\(states, privacy: .public)")
+
+        if live, let activity = candidateActivity(in: activities, now: requestedAt) {
+            activityID = activity.id
+            let expires = PresentationProbe.deadline(requestedAt: requestedAt, sessionExpires: activity.attributes.sessionExpires)
+            let state = OfferActivity.ContentState(phase: .offer, platform: offer.platform,
+                total: offer.total, hourly: offer.hourly, perMile: offer.perMile,
+                verdict: offer.verdict, expires: expires)
+            let content = ActivityContent(state: state, staleDate: expires, relevanceScore: 100)
+            Task { [logger] in
+                await activity.update(content, alertConfiguration: AlertConfiguration(
+                    title: "USA Work Kit", body: "Oferta fictícia analisada", sound: .default))
+                let phase = activity.content.state.phase.rawValue
+                logger.info("[\(trace, privacy: .public)] ActivityKit retornou, fase lida \(phase, privacy: .public).")
+            }
+            return
+        }
+
+        let reason = !live ? "banner da extensão"
+            : activities.isEmpty ? "fallback: nenhuma atividade visível"
+            : "fallback: nenhuma atividade elegível e inequívoca"
+        let currency = FloatingPointFormatStyle<Double>.Currency(code: "USD", locale: Locale(identifier: "en_US"))
+        let body = "\(offer.total.formatted(currency)) · \(offer.hourly.formatted(currency))/h · \(offer.perMile.formatted(currency))/mi"
+        let request = PresentationProbe.request(id: PresentationProbe.offerPrefix + UUID().uuidString,
+            title: "\(offer.platform) — \(offer.verdict)", body: body + " · " + trace, values: [
+                "trace": trace, "route": reason, "activity": states,
+                "frameMs": PresentationProbe.millis(frameAt), "ocrMs": PresentationProbe.millis(recognizedAt),
+                "requestMs": PresentationProbe.millis(requestedAt), "processingMs": processingMs,
+                "offer": summary
+            ])
+        logger.info("[\(trace, privacy: .public)] UserNotifications: \(reason, privacy: .public).")
+        UNUserNotificationCenter.current().add(request) { [logger] error in
+            if let issue = error as NSError? {
+                logger.error("[\(trace, privacy: .public)] Notificação rejeitada: \(issue.domain, privacy: .public) \(issue.code).")
+            } else {
+                logger.info("[\(trace, privacy: .public)] Pedido aceito às \(PresentationProbe.millis(Date())).")
+            }
+        }
     }
 
     private func stop(_ reason: String) {
         stopped = true
-        clearBanner()
+        logger.info("Broadcast interrompido pelo piloto. Frames \(self.receivedFrames) OCR \(self.scannedFrames).")
         finishBroadcastWithError(NSError(domain: "WorkKitPilot", code: 2,
             userInfo: [NSLocalizedDescriptionKey: reason]))
     }

@@ -1,7 +1,7 @@
 name: Validar piloto iOS sem publicar
 on:
   push:
-    branches: [feature/ios-pilot-no-app-group]
+    branches: [feature/ios-pilot-presentation-diagnostics]
   workflow_dispatch:
 
 permissions:
@@ -63,6 +63,6 @@ jobs:
           (cd device-packages && shasum -a 256 *.ipa > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: work-kit-ios-device-no-app-group
+          name: work-kit-ios-presentation-diagnostics
           path: native/ios/device-packages/
           if-no-files-found: error

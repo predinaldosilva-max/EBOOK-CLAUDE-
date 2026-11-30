@@ -11,7 +11,7 @@ struct WorkKitLiveCard: Widget {
                 if visible(context) {
                     offerDetails(context.state)
                 } else {
-                    Text(context.isStale ? "Oferta expirada" : "Aguardando oferta fictícia")
+                    Text(context.isStale ? "Oferta expirada" : context.state.phase == .control ? "Atualização de controle do Lab" : "Aguardando oferta fictícia")
                         .font(.subheadline)
                 }
             }

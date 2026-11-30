@@ -3,7 +3,7 @@ import Foundation
 
 struct OfferActivity: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        enum Phase: String, Codable { case waiting, offer, ended }
+        enum Phase: String, Codable { case waiting, offer, control, ended }
         var phase: Phase
         var platform: String = ""
         var total: Double = 0

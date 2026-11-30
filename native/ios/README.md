@@ -1,20 +1,31 @@
-# Work Kit Lab — piloto iOS sem App Group
+# Work Kit Lab — diagnóstico de apresentação no iPhone
 
-O Work Kit Lab e o Demo Offers são apps de laboratório. O piloto recebe a autorização pelo seletor ReplayKit do iOS. A extensão processa localmente os quadros de vídeo, ingere apenas ofertas fictícias marcadas pelo laboratório e ignora áudio. Imagem e texto de OCR não são gravados nem enviados. Uma leitura completa precisa se repetir em dois quadros. A extensão tem limite de análise de 10 minutos por sessão e elimina avisos duplicados.
+O iPhone 11 com iOS 26.5.2 já iniciou ReplayKit e recebeu análises na Central. O cartão criado pelo Lab ficou aguardando ou expirou. O fallback usado pela versão anterior confirma que nenhum cartão passou pelo filtro da extensão. Isso ainda não separa ausência de visibilidade entre processos, filtros de elegibilidade ou políticas de apresentação do iOS.
 
-A versão anterior compartilhava a identidade da sessão e o ID da Atividade ao Vivo por App Group. O novo piloto remove o contêiner compartilhado e os entitlements correspondentes. O seletor de captura resolve o identificador da extensão instalada, inclusive quando o instalador muda o identificador do bundle.
+O Demo não envia valores para o Lab. O SampleHandler recebe vídeo, valida a orientação, passa o quadro ao Vision e só aceita OCR com o marcador sintético. A partir dos números reconhecidos, JavaScriptCore executa o motor do Work Kit. A extensão ignora áudio, usa intervalo de 750 ms, libera os objetos temporários após cada leitura e exige duas leituras similares antes do envio. O log registra contagens, pausas e retomadas. A análise expira no próximo quadro depois de dez minutos. O piloto não salva imagens ou texto bruto.
 
-## Teste no iPhone
+## Mudanças no diagnóstico
 
-1. Instale os dois IPAs usando o Sideloadly com a mesma conta Apple e mantenha **as duas extensões**. Os IPAs foram preparados para assinatura de desenvolvimento pelo instalador. Use apenas a conta de teste.
-2. No Work Kit Lab, permita notificações com banners e, opcionalmente, dispare o **aviso de controle em 5 segundos**. Abra outro app para confirmar apenas a entrega de uma notificação criada pelo app principal. Esse aviso não analisa oferta.
-3. Prepare a Atividade ao Vivo, inicie a transmissão no seletor oficial do iOS e mantenha o microfone desligado. No Demo Offers, selecione **Testar Atividade ao Vivo** uma vez. Aguarde as cinco ofertas fictícias sem tocar em cada uma.
-4. Se a extensão encontrar a Atividade ao Vivo, solicita a atualização por ActivityKit. Se não encontrar, tenta enviar uma notificação local identificada como **fallback**. O iOS decide se aparece como banner. O envio da solicitação não confirma exibição.
-5. Para testar a segunda via isoladamente, selecione **Testar banner de notificação** no Demo Offers. Esse modo solicita somente notificação da extensão. Se o aviso de controle apareceu, mas o banner de oferta não apareceu, o teste ainda não confirma se o bloqueio foi captura, OCR ou entrega a partir da extensão.
-6. Pare a transmissão pelo controle do iOS e encerre a Atividade ao Vivo no Work Kit Lab.
+- Notificações com ID único e nível ativo padrão. O ID anterior era compartilhado e as notificações podiam ser removidas na pausa ou no encerramento. Isso explica perda de histórico, sem comprovar a causa da falta de banner. O Lab lê os avisos que a Central atribui a ele com timestamp de entrega.
+- ActivityKit seleciona um cartão elegível inequívoco, fixa seu ID, registra os estados visíveis à extensão e classifica a razão do fallback. A atualização do cartão de controle pelo próprio Lab ajuda a isolar o WidgetKit. A validade da oferta fica limitada ao menor prazo entre 12 segundos e a expiração da sessão.
+- Sem App Groups, APNs, APIs privadas ou infraestrutura externa. A Apple controla a entrega de banners. Atividades ao Vivo podem ser apresentadas como banner em iPhones sem Dynamic Island, mas criar o cartão na tela bloqueada não comprova acesso ao cartão pela extensão. Não foi encontrada documentação que estabeleça supressão geral de banners durante ReplayKit. As opções de notificações ao compartilhar a tela documentadas para SharePlay e espelhamento não comprovam a mesma regra para este caso. Um overlay genérico não é oferecido pelas APIs públicas verificadas.
 
-Para validar uma via, confirme que valor, líquido/hora, líquido/milha e faixa aparecem enquanto a oferta fictícia ainda está aberta e sem tocar em cada pedido. A Atividade ao Vivo expira em 12 segundos; o tempo de exibição de uma notificação é controlado pelo iOS. O tratamento de ofertas reais e o vínculo com a conta Work Kit ficam fora deste teste.
+## Teste físico, com os dois novos IPAs
 
-## Testes de compilação
+Use a mesma conta no Sideloadly e mantenha ambas as extensões. O Demo novo contém as ofertas aleatórias.
 
-O GitHub roda os testes do motor no simulador e gera pacotes para dispositivos físicos com ambas as extensões. A assinatura ad hoc de empacotamento é verificada e os pacotes são conferidos para ausência do entitlement de App Group. O processo não provisiona nem assina para o iPhone do usuário; essa etapa ocorre exclusivamente durante a instalação de desenvolvimento. O simulador não comprova execução do ReplayKit em segundo plano, visibilidade de uma Atividade ao Vivo pela extensão, nem entrega de banner.
+1. Com a captura desligada, acione **Controle A • captura desligada** e abra o Demo imediatamente. Observe por 8 segundos. Marque se apareceu banner ou apenas Central.
+2. Ligue a transmissão, volte ao Lab com a captura ativa, acione **Controle B • captura ligada** e observe no mesmo Demo. Essa comparação usa avisos criados pelo app principal nas duas condições.
+3. Com a captura ativa, toque uma vez em **Testar valores aleatórios** no Demo. Observe seis ofertas inéditas, alternando TAKE/SKIP. Compare os números visíveis com os resultados.
+4. Prepare a Atividade ao Vivo. Use **Atualizar cartão de controle no Lab** e confira a fase na tela bloqueada. Depois prepare uma nova atividade, inicie a captura e escolha **Testar Atividade ao Vivo** no Demo. Observe se o cartão aparece enquanto a oferta está visível.
+5. No Lab, toque em **Ler avisos entregues e estado do cartão** e copie o diagnóstico. Erros da API e estados observados pela extensão ficam também no log do sistema, sob com.usaworkkit.pilot. Os registros sintéticos incluem quadro, reconhecimento, solicitação, entrega na Central e motivo do fallback. A apresentação visível precisa de observação física.
+
+Se A apresentar banner e B só entrar na Central, há evidência do efeito da condição de transmissão. Se A e B aparecerem, mas C só entrar na Central, investigue a diferença na origem da solicitação. A entrega na Central ou a fase interna da Atividade ao Vivo, separadamente, não valida o requisito do cartão sobre outro app.
+
+## Referências
+
+- [ReplayKit](https://developer.apple.com/documentation/replaykit/rpbroadcastsamplehandler)
+- [Identificador e notificação local](https://developer.apple.com/documentation/usernotifications/unnotificationrequest/init(identifier:content:trigger:))
+- [Nível ativo de interrupção](https://developer.apple.com/documentation/usernotifications/unnotificationinterruptionlevel/active)
+- [Atividades ao Vivo](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities)
+- [Notificações ao compartilhar a tela](https://support.apple.com/guide/iphone/change-notification-settings-iph7c3d96bab/ios)

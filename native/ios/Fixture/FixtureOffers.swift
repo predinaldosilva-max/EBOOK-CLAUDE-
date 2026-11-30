@@ -10,6 +10,7 @@ struct WorkKitFixtureApp: App {
         ["Instacart", "$37.00", "Total 7 mi", "Total 36 min", "12 items"],
     ]
     @State private var index: Int?
+    @State private var sequence: [[String]] = []
     @State private var signal: PilotSignal = .live
     @State private var timing: Task<Void, Never>?
 
@@ -20,11 +21,15 @@ struct WorkKitFixtureApp: App {
                 Button("Testar Atividade ao Vivo") { simulate(.live) }
                     .buttonStyle(.borderedProminent)
                 Button("Testar banner de notificação") { simulate(.banner) }
+                Button("Testar valores aleatórios") {
+                    var rng = SystemRandomNumberGenerator()
+                    simulate(.banner, rows: LabOffer.generate(using: &rng).map(\.lines))
+                }
                 Button("Parar") { timing?.cancel(); index = nil }
                 if let index {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(signal == .live ? PilotSignal.liveMarker : PilotSignal.bannerMarker).font(.headline)
-                        ForEach(offers[index], id: \.self) { Text($0).font(.title3) }
+                        ForEach(sequence[index], id: \.self) { Text($0).font(.title3) }
                     }
                     .padding(26)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -40,12 +45,13 @@ struct WorkKitFixtureApp: App {
         }
     }
 
-    private func simulate(_ channel: PilotSignal) {
+    private func simulate(_ channel: PilotSignal, rows: [[String]]? = nil) {
         signal = channel
         timing?.cancel()
         index = nil
+        sequence = rows ?? offers
         timing = Task { @MainActor in
-            for next in offers.indices {
+            for next in sequence.indices {
                 do { try await Task.sleep(for: .seconds(4)) } catch { return }
                 index = next
                 do { try await Task.sleep(for: .seconds(12)) } catch { return }
