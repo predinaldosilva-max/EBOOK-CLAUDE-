@@ -16,3 +16,8 @@ uwk-batch-export-key.txt
 
 # Reproducible OCR assets generated from the locked npm dependencies.
 usa-work-kit/js/vendor/trip-ocr/
+
+# Generated Xcode project and metadata for the iOS pilot
+native/ios/WorkKitPilot.xcodeproj/
+native/ios/*/Info.plist
+native/ios/*/Signing.entitlements

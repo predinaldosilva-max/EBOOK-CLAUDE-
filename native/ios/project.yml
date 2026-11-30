@@ -1,0 +1,113 @@
+name: WorkKitPilot
+options:
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    WORKKIT_ID: com.usaworkkit.pilot
+    WORKKIT_GROUP: group.com.usaworkkit.pilot
+    CODE_SIGN_STYLE: Automatic
+targets:
+  WorkKitPilot:
+    type: application
+    platform: iOS
+    sources: [Host, Shared]
+    dependencies:
+      - target: WorkKitCapture
+        embed: true
+      - target: WorkKitLiveCard
+        embed: true
+    info:
+      path: Host/Info.plist
+      properties:
+        CFBundleDisplayName: Work Kit Lab
+        NSSupportsLiveActivities: true
+        WorkKitAppGroup: $(WORKKIT_GROUP)
+        WorkKitCaptureBundle: $(WORKKIT_ID).capture
+        UILaunchScreen: {}
+    entitlements:
+      path: Host/Signing.entitlements
+      properties:
+        com.apple.security.application-groups: [$(WORKKIT_GROUP)]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WORKKIT_ID)
+  WorkKitCapture:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Capture
+      - Shared
+      - path: ../../usa-work-kit/js/earnings.js
+        buildPhase: resources
+      - path: ../../usa-work-kit/js/trip-assistant.js
+        buildPhase: resources
+    info:
+      path: Capture/Info.plist
+      properties:
+        CFBundleDisplayName: Work Kit Lab Capture
+        NSSupportsLiveActivities: true
+        WorkKitAppGroup: $(WORKKIT_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    entitlements:
+      path: Capture/Signing.entitlements
+      properties:
+        com.apple.security.application-groups: [$(WORKKIT_GROUP)]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WORKKIT_ID).capture
+        APPLICATION_EXTENSION_API_ONLY: YES
+  WorkKitLiveCard:
+    type: app-extension
+    platform: iOS
+    sources: [LiveCard, Shared/OfferActivity.swift]
+    info:
+      path: LiveCard/Info.plist
+      properties:
+        CFBundleDisplayName: Work Kit Lab Card
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WORKKIT_ID).livecard
+        APPLICATION_EXTENSION_API_ONLY: YES
+  WorkKitFixture:
+    type: application
+    platform: iOS
+    sources: [Fixture]
+    info:
+      path: Fixture/Info.plist
+      properties:
+        CFBundleDisplayName: Work Kit Demo Offers
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WORKKIT_ID).fixture
+  WorkKitEngineTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - Capture/OfferEngine.swift
+      - Shared/OfferActivity.swift
+      - path: ../../usa-work-kit/js/earnings.js
+        buildPhase: resources
+      - path: ../../usa-work-kit/js/trip-assistant.js
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(WORKKIT_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  WorkKitPilot:
+    build:
+      targets:
+        WorkKitPilot: all
+        WorkKitFixture: all
+    test:
+      targets: [WorkKitEngineTests]

@@ -1,0 +1,27 @@
+name: Validar piloto iOS sem publicar
+on:
+  push:
+    branches: [feature/ios-live-offer-pilot]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        working-directory: native/ios
+        run: |
+          if ! command -v xcodegen >/dev/null; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+      - name: Build and run engine tests on iOS Simulator
+        working-directory: native/ios
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | ruby -rjson -e 'd=JSON.parse(STDIN.read)["devices"].values.flatten.find { |x| x["name"].start_with?("iPhone ") }; abort "No iPhone simulator" unless d; puts d["udid"]')
+          xcodebuild test -project WorkKitPilot.xcodeproj -scheme WorkKitPilot -destination "id=$DEVICE" CODE_SIGNING_ALLOWED=NO
